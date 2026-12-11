@@ -10,3 +10,5 @@ sample/*.txt
 build/
 ffi/zig/.zig-cache/
 ffi/zig/zig-out/
+obj/mcl_defs.txt
+obj/mcl-*/

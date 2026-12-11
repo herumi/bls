@@ -1,4 +1,6 @@
 # This Makefile is to build one bls384_256.a which contains libmcl.a for convenience.
+# mcl/Makefile builds libmcl.a (see mcl.mk).
+# This file passes the common compiler options to it and merges the result with bls_c384_256.o.
 BLS_DIR?=./
 OUT_DIR?=./
 MCL_DIR?=$(BLS_DIR)/mcl
@@ -9,10 +11,11 @@ UNIT?=$(shell expr $(BIT) / 8)
 
 THIS_FILE := $(realpath $(firstword $(MAKEFILE_LIST)))
 
-MIN_CFLAGS=-O3 -fno-exceptions -fno-threadsafe-statics -fno-rtti -fno-stack-protector -DNDEBUG -DMCL_DONT_USE_OPENSSL -DMCL_SIZEOF_UNIT=$(UNIT) -DCYBOZU_DONT_USE_EXCEPTION -DCYBOZU_DONT_USE_STRING -D_FORTIFY_SOURCE=0 -I$(BLS_DIR)/include -I$(MCL_DIR)/include $(ETH_CFLAGS) $(CFLAGS_USER)
-MIN_CFLAGS+=-std=c++03
+# the options for both libmcl.a and bls_c384_256.o
+COMMON_CFLAGS=-O3 -g0 -std=c++03 -fno-exceptions -fno-threadsafe-statics -fno-rtti -fno-stack-protector -DNDEBUG -DMCL_DONT_USE_OPENSSL -DCYBOZU_DONT_USE_EXCEPTION -DCYBOZU_DONT_USE_STRING -D_FORTIFY_SOURCE=0
+MIN_CFLAGS=$(COMMON_CFLAGS) -I$(BLS_DIR)/include -I$(MCL_DIR)/include $(ETH_CFLAGS) $(CFLAGS_USER)
 OBJ_DIR=obj
-OBJS=$(OBJ_DIR)/bls_c384_256.o $(OBJ_DIR)/fp.o
+BLS_OBJ=$(OBJ_DIR)/bls_c384_256.o
 
 ifeq ($(OS),mingw64)
   _OS=windows
@@ -35,14 +38,8 @@ ifeq ($(OS),freebsd)
   _OS=freebsd
 endif
 
-BASE_OBJ=$(MCL_DIR)/$(OBJ_DIR)/base$(BIT).o
-BINT_OBJ=$(MCL_DIR)/$(OBJ_DIR)/bint$(BIT).o
-
 ifeq ($(CPU),x86-64)
   _ARCH=amd64
-  ifneq ($(UNAME_S),Darwin)
-    MCL_MSM?=1
-  endif
 endif
 ifeq ($(CPU),aarch64)
   _ARCH=arm64
@@ -61,25 +58,6 @@ endif
 endif
 ifneq ($(CLANG_TARGET),)
   MIN_CFLAGS+=-target $(CLANG_TARGET)
-  ASFLAGS+=-target $(CLANG_TARGET)
-endif
-OBJS+=$(BINT_OBJ)
-ifeq ($(findstring $(OS),mingw64/cygwin),)
-  MCL_USE_LLVM?=1
-else
-  MCL_USE_LLVM=0
-endif
-ifeq ($(MCL_USE_LLVM),1)
-MIN_CFLAGS+=-DMCL_USE_LLVM=1
-OBJS+=$(BASE_OBJ)
-endif
-ifeq ($(MCL_MSM),1)
-  ifeq ($(CPU),x86-64)
-    MSM=msm_avx
-  endif
-  MIN_CFLAGS+=-DMCL_MSM=1
-  MSM_OBJ=$(MCL_DIR)/$(OBJ_DIR)/$(MSM).o
-  OBJS+=$(MSM_OBJ)
 endif
 
 LIB_DIR?=$(OUT_DIR)/bls/lib/$(_OS)/$(_ARCH)
@@ -106,33 +84,37 @@ else
   MCL_STATIC_CODE?=1
 endif
 endif
+
+# libmcl.a is built by mcl/Makefile in a directory for the exclusive use of this Makefile,
+# so that it is not mixed with the objects of a normal build of mcl or of another target.
+MCL_BUILD_DIR=$(abspath $(OBJ_DIR))/mcl-$(ARCH)
 ifeq ($(MCL_STATIC_CODE),1)
-  MIN_CFLAGS+=-DMCL_STATIC_CODE -DMCL_DONT_USE_XBYAK
-  OBJS+=$(MCL_DIR)/$(OBJ_DIR)/static_code.o
-$(MCL_DIR)/$(OBJ_DIR)/static_code.o:
-	$(MAKE) -C $(MCL_DIR) $(OBJ_DIR)/static_code.o
+  MCL_BUILD_DIR:=$(MCL_BUILD_DIR)-static
+  MCL_OPT+=MCL_STATIC_CODE=1
 endif
+MCL_LIB=$(MCL_BUILD_DIR)/libmcl.a
+# the directory to extract the objects of libmcl.a
+MCL_EXT_DIR=$(MCL_BUILD_DIR)/ext
+# CFLAGS_OPT_USER replaces the default optimization options of mcl (they are put before -std=c++11 for msm_avx.cpp).
+MCL_MAKE_OPT=ARCH=$(ARCH) CPU=$(CPU) OS=$(OS) BIT=$(BIT) CLANG_TARGET=$(CLANG_TARGET) MCL_SIZEOF_UNIT=$(UNIT) LIB_DIR=$(MCL_BUILD_DIR) OBJ_DIR=$(MCL_BUILD_DIR) CFLAGS_OPT_USER="$(COMMON_CFLAGS)" $(MCL_OPT)
+MCL_LIB_TARGET=$(MCL_LIB)
+MCL_DEFS=$(MCL_BUILD_DIR)/defs.txt
+include $(dir $(THIS_FILE))mcl.mk
 
-$(STATIC_LIB): $(OBJS)
+# A static library can't contain another one, then extract the objects of libmcl.a.
+$(STATIC_LIB): $(BLS_OBJ) $(MCL_LIB)
 	-mkdir -p $(LIB_DIR)
-	$(AR) $(ARFLAGS) $(STATIC_LIB) $(OBJS)
+	$(RM) $(MCL_EXT_DIR) $@
+	mkdir -p $(MCL_EXT_DIR)
+	cd $(MCL_EXT_DIR) && $(AR) x $(MCL_LIB)
+	$(AR) $(ARFLAGS) $@ $(BLS_OBJ) $(MCL_EXT_DIR)/*.o
 
-$(SHARED_LIB): $(OBJS) $(STATIC_LIB)
-	$(PRE)$(CXX) -shared -o $@ $(OBJS) $(MIN_LDFLAGS)
+$(SHARED_LIB): $(STATIC_LIB)
+	$(PRE)$(CXX) -shared -o $@ $(BLS_OBJ) $(MCL_EXT_DIR)/*.o $(MIN_LDFLAGS)
 
-$(OBJ_DIR)/fp.o: $(MCL_DIR)/src/fp.cpp
-	$(CXX) -c $< -o $@ $(MIN_CFLAGS)
-$(OBJ_DIR)/bls_c384_256.o: $(BLS_DIR)/src/bls_c384_256.cpp
-	$(CXX) -c $< -o $@ $(MIN_CFLAGS)
-
-$(BINT_OBJ):
-	$(MAKE) -C $(MCL_DIR) obj/bint$(BIT).o CPU=$(CPU) OS=$(OS) BIT=$(BIT)
-
-$(BASE_OBJ):
-	$(MAKE) -C $(MCL_DIR) obj/base$(BIT).o CPU=$(CPU) OS=$(OS) BIT=$(BIT)
-
-$(MSM_OBJ): $(MCL_DIR)/src/$(MSM).cpp
-	$(CXX) -c $< -o $@ $(MIN_CFLAGS) -mavx512f -mavx512ifma -std=c++11
+$(BLS_OBJ): $(BLS_DIR)/src/bls_c384_256.cpp $(MCL_DEFS)
+	@mkdir -p $(OBJ_DIR)
+	$(CXX) -c $< -o $@ $(MIN_CFLAGS) `cat $(MCL_DEFS)`
 
 ANDROID_TARGET=armeabi-v7a arm64-v8a x86_64
 NDK_BUILD?=ndk-build
@@ -223,6 +205,6 @@ build_riscv64:
 clean:
 	$(MAKE) -C $(MCL_DIR) clean
 	$(MAKE) -C $(BLS_DIR) clean
-	$(RM) -rf obj/*.o android/obj/* bls/lib/android/*
+	$(RM) -rf obj/*.o obj/mcl-* android/obj/* bls/lib/android/*
 
 .PHONY: android ios ios_simulator each_ios clean
