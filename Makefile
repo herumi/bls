@@ -52,12 +52,13 @@ BL_SNAME=bls$(MCL_SUF)
 BLS_SLIB=$(LIB_DIR)/lib$(BLS_SNAME).$(LIB_SUF)
 all: $(BLS_LIB) $(BLS_SLIB)
 
-# mcl/Makefile builds libmcl.a (see mcl.mk)
-MCL_LIB=$(MCL_DIR)/lib/lib$(MCL_SNAME).a
-MCL_LIB_TARGET=lib/lib$(MCL_SNAME).a
+# mcl/Makefile builds libmcl.a (see mcl/use_mcl.mk)
+# MCL_LIB is $(MCL_DIR)/lib/libmcl.a
 MCL_DEFS=$(OBJ_DIR)/mcl_defs.txt
+# the headers of bls define MCL_FP_BIT and MCL_FR_BIT
+MCL_DEFS_EXCLUDE=-DMCL_FP_BIT=% -DMCL_FR_BIT=%
 MCL_MAKE_OPT=MCL_FP_BIT=$(MCL_FP_BIT) MCL_FR_BIT=$(MCL_FR_BIT)
-include mcl.mk
+include $(MCL_DIR)/use_mcl.mk
 
 $(BLS_LIB): $(OBJ_DIR)/bls_c$(MCL_SUF).o
 	$(AR) $(ARFLAGS) $@ $<

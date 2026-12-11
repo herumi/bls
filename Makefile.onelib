@@ -1,5 +1,5 @@
 # This Makefile is to build one bls384_256.a which contains libmcl.a for convenience.
-# mcl/Makefile builds libmcl.a (see mcl.mk).
+# mcl/Makefile builds libmcl.a (see mcl/use_mcl.mk).
 # This file passes the common compiler options to it and merges the result with bls_c384_256.o.
 BLS_DIR?=./
 OUT_DIR?=./
@@ -92,14 +92,14 @@ ifeq ($(MCL_STATIC_CODE),1)
   MCL_BUILD_DIR:=$(MCL_BUILD_DIR)-static
   MCL_OPT+=MCL_STATIC_CODE=1
 endif
-MCL_LIB=$(MCL_BUILD_DIR)/libmcl.a
 # the directory to extract the objects of libmcl.a
 MCL_EXT_DIR=$(MCL_BUILD_DIR)/ext
 # CFLAGS_OPT_USER replaces the default optimization options of mcl (they are put before -std=c++11 for msm_avx.cpp).
-MCL_MAKE_OPT=ARCH=$(ARCH) CPU=$(CPU) OS=$(OS) BIT=$(BIT) CLANG_TARGET=$(CLANG_TARGET) MCL_SIZEOF_UNIT=$(UNIT) LIB_DIR=$(MCL_BUILD_DIR) OBJ_DIR=$(MCL_BUILD_DIR) CFLAGS_OPT_USER="$(COMMON_CFLAGS)" $(MCL_OPT)
-MCL_LIB_TARGET=$(MCL_LIB)
-MCL_DEFS=$(MCL_BUILD_DIR)/defs.txt
-include $(dir $(THIS_FILE))mcl.mk
+MCL_MAKE_OPT=ARCH=$(ARCH) CPU=$(CPU) OS=$(OS) BIT=$(BIT) CLANG_TARGET=$(CLANG_TARGET) MCL_SIZEOF_UNIT=$(UNIT) CFLAGS_OPT_USER="$(COMMON_CFLAGS)" $(MCL_OPT)
+# the headers of bls define MCL_FP_BIT and MCL_FR_BIT
+MCL_DEFS_EXCLUDE=-DMCL_FP_BIT=% -DMCL_FR_BIT=%
+# MCL_LIB is $(MCL_BUILD_DIR)/libmcl.a and MCL_DEFS is $(MCL_BUILD_DIR)/defs.txt
+include $(MCL_DIR)/use_mcl.mk
 
 # A static library can't contain another one, then extract the objects of libmcl.a.
 $(STATIC_LIB): $(BLS_OBJ) $(MCL_LIB)
