@@ -12,3 +12,7 @@ ffi/zig/.zig-cache/
 ffi/zig/zig-out/
 obj/mcl_defs.txt
 obj/mcl-*/
+obj/ios-*/
+obj/iossimulator-*/
+ios/
+iossimulator/
